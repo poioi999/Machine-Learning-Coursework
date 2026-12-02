@@ -17,21 +17,29 @@ from torch.nn import functional as F
 from typing import Callable
 from torch import optim
 
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+os.environ['OMP_NUM_THREADS'] = '1'
+
 np.random.seed(42)
 torch.manual_seed(42)
 
+'''
 training_data = np.loadtxt("regression_train.txt")
 
-X = training_data[:,:-1]
-y = training_data[:,-1]
 
-scaler = StandardScaler().fit(X)
-X_scaled = scaler.transform(X)
 
-print(X_scaled.mean(axis=0))
-print(X_scaled.std(axis=0))
+X_train = training_data[:,:-1]
 
-X_train, X_test, y_train, y_test = train_test_split(X_scaled, y, test_size=0.3, random_state=42)
+y_train = training_data[:,-1]
+
+
+
+scaler = StandardScaler().fit(X_train)
+
+X_scaled = scaler.transform(X_train)
+
+
+X_train, X_test, y_train, y_test = train_test_split(X_scaled, y_train, test_size=0.3, random_state=42)
 print('Training set size:', len(X_train))
 print('Test set size:', len(X_test))
 
@@ -45,16 +53,6 @@ print("Train MSE Linear Regression: ", round(MSE_train, 2))
 
 MSE_test = (mean_squared_error(y_test, model.predict(X_test)))
 print("Test MSE Linear Regression: ", round(MSE_test, 2))
-
-
-'''
-fig, ax = plt.subplots(figsize=(6,6))
-ax.scatter(y_test, model.predict(X_test))
-ax.plot([0,5],[0,5])
-ax.set_xlabel('Real value')
-ax.set_ylabel('Prediction')
-plt.show()
-'''
 
 poly = PolynomialFeatures(degree=2, include_bias=False)
 
@@ -70,23 +68,6 @@ print("Train MSE Polynomial Regression: ", round(MSE_train, 2))
 
 MSE_test = (mean_squared_error(y_test, y_test_pred))
 print("Test MSE Polynomial Regression: ", round(MSE_test, 2))
-
-
-'''
-min_val = min(y_test.min(), y_test_pred.min())
-max_val = max(y_test.max(), y_test_pred.max())
-
-
-fig, ax = plt.subplots(figsize=(6,6))
-ax.scatter(y_test, y_test_pred)
-ax.plot([min_val, max_val], [min_val, max_val])
-ax.set_xlabel('Real value')
-ax.set_ylabel('Prediction')
-plt.show()
-
-
-#print(model.score(X_test_poly, y_test))
-'''
 
 # neural network regression using PyTorch
 
@@ -146,6 +127,8 @@ patience = 50
 best_epoch = 0
 
 for epoch in range(1, 1500):
+    nn_model.train()
+    optimizer.zero_grad()
     logits = nn_model.forward(X_train_nn)
     loss = loss_function(logits, y_train_nn)
     loss.backward()
@@ -177,8 +160,6 @@ for epoch in range(1, 1500):
             break
     
 
-    optimizer.zero_grad()
-
 nn_model.eval()
 with torch.no_grad():   
     test_mse = loss_function(nn_model(X_test_nn), y_test_nn).item()
@@ -188,19 +169,6 @@ with torch.no_grad():
 
 print(f'Final Training MSE (PyTorch): {train_mse:.4f}')
 print(f'Final Testing MSE (PyTorch): {test_mse:.4f}')
-
-'''
-plt.figure(figsize=(8, 5))
-plt.plot(train_losses, label="Train MSE")
-plt.plot(val_losses, label="Validation MSE")
-plt.axvline(best_epoch - 1, color="gray", linestyle="--", label=f"Best epoch ({best_epoch})")
-plt.xlabel("Epoch")
-plt.ylabel("MSE loss")
-plt.title("Training vs validation loss")
-plt.legend()
-plt.grid(alpha=0.3)
-plt.show()
-'''
 
 
 # Bayesian regression using PyMC
@@ -279,3 +247,128 @@ print("Bayesian Polynomial Regression Testing MSE:", mean_squared_error(y_test, 
 
 #pc = az.plot_trace_dist(idata_poly, compact=False)
 #pc.show()
+'''
+
+
+
+class MLP(nn.Module):
+    def __init__(self,  input_size:int, hidden_layer_size: int, output_size:int, activation_fn: Callable[[torch.Tensor], torch.Tensor] = F.tanh):
+        super().__init__()
+        self.l1 = nn.Linear(input_size, hidden_layer_size)
+        self.l2 = nn.Linear(hidden_layer_size,hidden_layer_size)
+        self.l3 = nn.Linear(hidden_layer_size, output_size)
+        self.activation_fn = activation_fn
+
+    def forward(self, inputs: torch.Tensor) -> torch.Tensor:
+        x = self.l1(inputs)
+        x = self.activation_fn(x)
+        x = self.l2(x)
+        x = self.activation_fn(x)
+        x = self.l3(x)
+        return x
+
+def main():
+
+    training_data = np.loadtxt("regression_train.txt")
+
+    X_train = training_data[:,:-1]
+    y_train = training_data[:,-1]
+
+    testing_data = np.loadtxt(sys.argv[1])
+
+    X_test = testing_data[:,:-1]
+    y_test = testing_data[:,-1]
+
+    scaler = StandardScaler().fit(X_train)
+    X_train = scaler.transform(X_train)
+
+    X_test = scaler.transform(X_test)
+
+    model = LinearRegression()
+
+    poly = PolynomialFeatures(degree=2, include_bias=False)
+
+    X_train_poly = poly.fit_transform(X_train)
+    X_test_poly = poly.transform(X_test)
+
+    model.fit(X_train_poly, y_train)
+
+    y_test_pred = model.predict(X_test_poly)
+    mse_linear_regression = mean_squared_error(y_test, y_test_pred)
+    print(f"MSE for linear regression is {mse_linear_regression}")
+
+    X_train_nn, X_validation, y_train_nn, y_validation = train_test_split(X_train, y_train, test_size=0.2, random_state=42)
+
+    X_train_nn = torch.tensor(X_train_nn, dtype=torch.float32)
+    y_train_nn = torch.tensor(y_train_nn, dtype=torch.float32).reshape(-1, 1)
+    X_test_nn = torch.tensor(X_test, dtype=torch.float32)
+    y_test_nn = torch.tensor(y_test, dtype=torch.float32).reshape(-1, 1)
+
+    X_validation = torch.tensor(X_validation, dtype=torch.float32)
+    y_validation = torch.tensor(y_validation, dtype=torch.float32).reshape(-1,1)
+
+    feature_count = 3
+    hidden_layer = 16
+    output_size = 1
+
+    nn_model = MLP(feature_count, hidden_layer, output_size)
+
+    loss_function = nn.MSELoss()
+
+    optimizer = optim.Adam(nn_model.parameters(), lr = 0.001, weight_decay=0.01)
+
+    best_loss = sys.float_info.max
+    delta = 0
+    patience = 50
+    best_epoch = 0
+
+    for epoch in range(1, 1500):
+        logits = nn_model.forward(X_train_nn)
+        optimizer.zero_grad()
+        loss = loss_function(logits, y_train_nn)
+        loss.backward()
+        optimizer.step()
+
+        nn_model.eval()
+        with torch.no_grad():
+            this_loss = loss_function(nn_model(X_validation), y_validation).item()
+
+        
+        if this_loss < best_loss:
+            best_loss = this_loss
+            delta = 0
+        else :
+            delta += 1
+
+            if delta >= patience:
+                break
+        
+
+        optimizer.zero_grad()
+
+    nn_model.eval()
+    with torch.no_grad():   
+        test_mse = loss_function(nn_model(X_test_nn), y_test_nn).item()
+
+    print(f"MSE for neural network is {test_mse}")
+
+
+    num_features = X_train_poly.shape[1]
+    samples = 1000
+
+    with pm.Model() as bayesian_poly_model:
+
+        w0 = pm.Normal('w0', mu=0, sigma=20)
+        w = pm.Normal('w', mu=0, sigma=20, shape=num_features)
+        sigma = pm.Uniform('sigma', lower=0, upper=20)
+
+        y_est = w0 + pm.math.dot(X_train_poly, w)
+
+        likelihood = pm.Normal('y', mu=y_est, sigma=sigma, observed=y_train)
+
+        idata_poly = pm.sample(samples, tune=1000, chains=4, step=pm.NUTS(), progressbar=True)
+
+
+if __name__ == "__main__":
+    main()
+    
